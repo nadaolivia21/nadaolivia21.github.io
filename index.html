@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebGIS Sebaran Rumah Sakit Jakarta Barat</title>
+<link rel="stylesheet" href="css/leaflet.css">
+<link rel="stylesheet" href="css/leaflet-measure.css">
+<style>
+:root {
+  --ink: #12323a;
+  --ink-soft: #4c6670;
+  --bar: #0e3b43;
+  --rs: #d7263d;
+  --panel: #ffffff;
+  --line: #d5dfe2;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex;
+  flex-direction: column;
+  font: 14px/1.4 "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  color: var(--ink);
+  background: var(--bar);
+}
+
+/* Bar judul */
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 18px;
+  background: var(--bar);
+  color: #fff;
+  position: relative;
+  z-index: 1200;
+}
+.bar h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: .1px; }
+.bar p { margin: 2px 0 0; font-size: 13px; color: #b9d2d8; }
+.search { position: relative; flex: 0 1 300px; min-width: 180px; }
+.search input {
+  width: 100%;
+  padding: 9px 12px 9px 36px;
+  border: 0;
+  border-radius: 6px;
+  font: inherit;
+  color: var(--ink);
+  background: #fff url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%234c6670' stroke-width='2.4' stroke-linecap='round'><circle cx='11' cy='11' r='7'/><path d='M20 20l-4-4'/></svg>") no-repeat 11px center;
+}
+.search input:focus-visible { outline: 3px solid #7fd1e0; outline-offset: 1px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+#map { flex: 1; min-height: 0; background: #e6ecee; }
+
+/* Kontrol Leaflet */
+.leaflet-container { font-family: inherit; }
+.leaflet-bar { border: 0 !important; box-shadow: 0 1px 6px rgba(0,0,0,.3) !important; border-radius: 6px; overflow: hidden; }
+.leaflet-bar a, .tool-btn { color: var(--ink); }
+.tool-btn {
+  display: flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; background: #fff; cursor: pointer;
+  border-bottom: 1px solid var(--line);
+}
+.tool-btn:last-child { border-bottom: 0; }
+.tool-btn:hover { background: #eef4f5; }
+.tool-btn svg { width: 16px; height: 16px; }
+.leaflet-control-layers, .legend, .coords {
+  background: var(--panel);
+  border-radius: 6px;
+  box-shadow: 0 1px 6px rgba(0,0,0,.3);
+  color: var(--ink);
+}
+.leaflet-control-layers { border: 0; padding: 2px 4px; }
+.leaflet-control-layers-expanded { padding: 8px 12px 8px 10px; }
+.leaflet-control-layers-separator { border-top-color: var(--line); }
+.leaflet-control-layers label { margin: 3px 0; }
+.sw { display: inline-block; vertical-align: -3px; margin-right: 7px; }
+.sw-rs { width: 16px; height: 16px; border-radius: 50%; background: var(--rs); border: 2px solid #fff; box-shadow: 0 0 0 1px #9a1b2b; }
+.sw-road { width: 16px; height: 3px; background: #f08c00; vertical-align: 3px; }
+.sw-kel { width: 16px; height: 12px; border: 1px solid #27485a; background: rgba(78,121,167,.3); vertical-align: -1px; }
+
+.legend { padding: 8px 12px; min-width: 190px; max-width: 240px; }
+.legend summary { cursor: pointer; font-weight: 700; }
+.legend h2 { margin: 8px 0 4px; font-size: 12px; font-weight: 600; color: var(--ink-soft); }
+.legend ul { list-style: none; margin: 0; padding: 0; }
+.legend li { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.legend li i { width: 14px; height: 14px; border-radius: 3px; flex: none; opacity: .85; }
+.legend li span { flex: 1; }
+.legend li b { font-variant-numeric: tabular-nums; }
+.legend .total { margin-top: 4px; padding-top: 5px; border-top: 1px solid var(--line); }
+.legend .total i { background: var(--rs); border-radius: 50%; opacity: 1; }
+
+.coords { padding: 3px 8px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+.leaflet-control-attribution { font-size: 11px; }
+
+/* Tombol ukur seukuran tombol lain */
+.leaflet-control-measure .leaflet-control-measure-toggle,
+.leaflet-touch .leaflet-control-measure .leaflet-control-measure-toggle {
+  width: 30px !important; height: 30px !important; line-height: 30px !important;
+  background-size: 16px 16px !important; background-position: center !important; background-repeat: no-repeat !important;
+}
+
+/* Simbol rumah sakit */
+.rs-icon svg { display: block; filter: drop-shadow(0 1px 2px rgba(0,0,0,.5)); transition: transform .12s; }
+.rs-icon:hover svg { transform: scale(1.2); }
+
+/* Label kelurahan: muncul saat peta didekatkan */
+.leaflet-tooltip.kel-label {
+  background: none; border: 0; box-shadow: none; padding: 0;
+  color: var(--ink); font-weight: 600; font-size: 11px; line-height: 1.1;
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 4px #fff;
+  visibility: hidden; pointer-events: none;
+}
+.z-labels .leaflet-tooltip.kel-label { visibility: visible; }
+
+/* Popup */
+.leaflet-popup-content-wrapper { border-radius: 8px; }
+.leaflet-popup-content { margin: 12px 14px; min-width: 190px; }
+.pop h3 { margin: 0 0 6px; font-size: 15px; line-height: 1.25; }
+.pop table { border-collapse: collapse; width: 100%; }
+.pop th { text-align: left; font-weight: 600; color: var(--ink-soft); padding: 2px 10px 2px 0; vertical-align: top; white-space: nowrap; }
+.pop td { padding: 2px 0; }
+
+#toast {
+  position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%);
+  background: var(--ink); color: #fff; padding: 8px 14px; border-radius: 6px;
+  z-index: 1500; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s;
+}
+#toast.on { opacity: 1; }
+
+@media (max-width: 650px) {
+  .bar { flex-direction: column; align-items: stretch; gap: 8px; padding: 8px 12px; }
+  .bar h1 { font-size: 17px; }
+  .search { flex: none; }
+  .legend { max-width: 180px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rs-icon svg { transition: none; }
+}
+</style>
+</head>
+<body>
+<header class="bar">
+  <div>
+    <h1>Sebaran Rumah Sakit di Jakarta Barat</h1>
+    <p id="sub"></p>
+  </div>
+  <div class="search">
+    <label for="q" class="sr">Cari kelurahan</label>
+    <input id="q" type="search" list="kel-list" placeholder="Cari kelurahan" autocomplete="off">
+    <datalist id="kel-list"></datalist>
+  </div>
+</header>
+<div id="map"></div>
+<div id="toast" role="status"></div>
+
+<script src="js/leaflet.js"></script>
+<script src="js/leaflet-measure.js"></script>
+<script src="data/BatasKelurahan_1.js"></script>
+<script src="data/JaringanJalan_2.js"></script>
+<script src="data/LokasiRumahSakit_3.js"></script>
+<script>
+(function () {
+  var HOME = [[-6.254982130149703, 106.59326576594214], [-6.038356669332611, 106.87557627281473]];
+
+  // Satu warna per kecamatan
+  var KEC_COLOR = {
+    'Cengkareng': '#4e79a7',
+    'Grogol Petamburan': '#f28e2b',
+    'Kalideres': '#59a14f',
+    'Kebon Jeruk': '#b07aa1',
+    'Kembangan': '#76b7b2',
+    'Pal Merah': '#edc948',
+    'Taman Sari': '#9c755f',
+    'Tambora': '#8a8f94'
+  };
+
+  function esc(v) {
+    return String(v).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function has(v) { return v !== null && v !== undefined && v !== ''; }
+
+  /* ---------- Analisis: titik rumah sakit berada di kelurahan mana ---------- */
+  function ringHas(ring, x, y) {
+    var inside = false;
+    for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      var xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+      if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+  function polyHas(rings, x, y) {
+    if (!ringHas(rings[0], x, y)) return false;
+    for (var k = 1; k < rings.length; k++) if (ringHas(rings[k], x, y)) return false;
+    return true;
+  }
+  function geomHas(g, x, y) {
+    if (g.type === 'Polygon') return polyHas(g.coordinates, x, y);
+    if (g.type === 'MultiPolygon') {
+      for (var i = 0; i < g.coordinates.length; i++) if (polyHas(g.coordinates[i], x, y)) return true;
+    }
+    return false;
+  }
+
+  var kelFeatures = json_BatasKelurahan_1.features;
+  var rsFeatures = json_LokasiRumahSakit_3.features;
+  var perKec = {};
+  kelFeatures.forEach(function (f) { f.properties._n = 0; perKec[f.properties.WADMKC] = perKec[f.properties.WADMKC] || 0; });
+  var outside = 0;
+  rsFeatures.forEach(function (r) {
+    var c = r.geometry.coordinates, hit = null;
+    for (var i = 0; i < kelFeatures.length; i++) {
+      if (geomHas(kelFeatures[i].geometry, c[0], c[1])) { hit = kelFeatures[i]; break; }
+    }
+    if (hit) {
+      r.properties._kel = hit.properties.NAMOBJ;
+      r.properties._kec = hit.properties.WADMKC;
+      hit.properties._n++;
+      perKec[hit.properties.WADMKC]++;
+    } else {
+      outside++;
+    }
+  });
+
+  document.getElementById('sub').textContent =
+    rsFeatures.length + ' rumah sakit di ' + kelFeatures.length + ' kelurahan, ' +
+    Object.keys(perKec).length + ' kecamatan';
+
+  /* ---------- Peta dan peta dasar ---------- */
+  var map = L.map('map', { zoomControl: false, minZoom: 9, maxZoom: 20 }).fitBounds(HOME);
+  map.attributionControl.setPrefix('Data: DPMPTSP DKI Jakarta, Tanah Air');
+
+  var base = {
+    'OpenStreetMap': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 20, maxNativeZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors'
+    }),
+    'Peta abu-abu': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 20, maxNativeZoom: 16,
+      attribution: 'Esri, HERE, Garmin'
+    }),
+    'Citra satelit': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 20, maxNativeZoom: 19,
+      attribution: 'Esri, Maxar, Earthstar Geographics'
+    })
+  };
+  base['OpenStreetMap'].addTo(map);
+
+  /* ---------- Layer data ---------- */
+  map.createPane('paneKel').style.zIndex = 401;
+  map.createPane('paneJalan').style.zIndex = 402;
+  map.getPane('paneJalan').style.pointerEvents = 'none';
+
+  function kelStyle(f) {
+    return {
+      pane: 'paneKel',
+      color: '#27485a', weight: 1, opacity: .6,
+      fillColor: KEC_COLOR[f.properties.WADMKC] || '#999', fillOpacity: .3
+    };
+  }
+  var layerKel = L.geoJson(json_BatasKelurahan_1, {
+    style: kelStyle,
+    onEachFeature: function (f, l) {
+      var p = f.properties;
+      l.bindPopup(
+        '<div class="pop"><h3>Kelurahan ' + esc(p.NAMOBJ) + '</h3><table>' +
+        '<tr><th>Kecamatan</th><td>' + esc(p.WADMKC) + '</td></tr>' +
+        '<tr><th>Kota</th><td>' + esc(p.WADMKK) + '</td></tr>' +
+        '<tr><th>Jumlah RS</th><td>' + p._n + '</td></tr></table></div>'
+      );
+      l.bindTooltip(esc(p.NAMOBJ), { permanent: true, direction: 'center', className: 'kel-label' });
+      l.on({
+        mouseover: function () { l.setStyle({ weight: 2.5, opacity: 1, fillOpacity: .5 }); },
+        mouseout: function () { layerKel.resetStyle(l); }
+      });
+    }
+  }).addTo(map);
+
+  var layerJalan = L.geoJson(json_JaringanJalan_2, {
+    pane: 'paneJalan',
+    interactive: false,
+    style: function () { return { pane: 'paneJalan', color: '#f08c00', weight: .8, opacity: .85, interactive: false }; }
+  }).addTo(map);
+
+  var RS_SVG =
+    '<svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">' +
+    '<circle cx="14" cy="14" r="12" fill="#d7263d" stroke="#fff" stroke-width="2.5"/>' +
+    '<path d="M14 7.5v13M7.5 14h13" stroke="#fff" stroke-width="3.6"/></svg>';
+  var rsIcon = L.divIcon({ html: RS_SVG, className: 'rs-icon', iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -14] });
+
+  var layerRS = L.geoJson(json_LokasiRumahSakit_3, {
+    pointToLayer: function (f, ll) {
+      return L.marker(ll, { icon: rsIcon, riseOnHover: true, title: has(f.properties.NAMOBJ) ? f.properties.NAMOBJ : 'Rumah sakit' });
+    },
+    onEachFeature: function (f, l) {
+      var p = f.properties, c = f.geometry.coordinates, rows = '';
+      if (p._kel) rows += '<tr><th>Kelurahan</th><td>' + esc(p._kel) + '</td></tr><tr><th>Kecamatan</th><td>' + esc(p._kec) + '</td></tr>';
+      if (has(p.RSALAMAT)) rows += '<tr><th>Alamat</th><td>' + esc(p.RSALAMAT) + '</td></tr>';
+      if (has(p.TIPRST)) rows += '<tr><th>Tipe</th><td>' + esc(p.TIPRST) + '</td></tr>';
+      if (has(p.JPLYRS)) rows += '<tr><th>Layanan</th><td>' + esc(p.JPLYRS) + '</td></tr>';
+      if (has(p.REMARK)) rows += '<tr><th>Keterangan</th><td>' + esc(p.REMARK) + '</td></tr>';
+      rows += '<tr><th>Koordinat</th><td>' + c[1].toFixed(5) + ', ' + c[0].toFixed(5) + '</td></tr>';
+      l.bindPopup('<div class="pop"><h3>' + esc(has(p.NAMOBJ) ? p.NAMOBJ : 'Rumah sakit') + '</h3><table>' + rows + '</table></div>');
+    }
+  }).addTo(map);
+
+  /* ---------- Widget 1: pilihan peta dasar dan layer ---------- */
+  var overlays = {};
+  overlays['<span class="sw sw-rs"></span>Rumah sakit'] = layerRS;
+  overlays['<span class="sw sw-road"></span>Jaringan jalan'] = layerJalan;
+  overlays['<span class="sw sw-kel"></span>Batas kelurahan'] = layerKel;
+  L.control.layers(base, overlays, { collapsed: window.innerWidth < 650, position: 'topright' }).addTo(map);
+
+  /* ---------- Kontrol zoom ---------- */
+  L.control.zoom({ position: 'topleft', zoomInTitle: 'Perbesar', zoomOutTitle: 'Perkecil' }).addTo(map);
+
+  /* ---------- Widget 2: tombol tampilan awal, layar penuh, lokasi saya ---------- */
+  var ICON = {
+    home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>',
+    full: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+    locate: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>'
+  };
+  var toastEl = document.getElementById('toast'), toastT;
+  function toast(msg) {
+    toastEl.textContent = msg; toastEl.classList.add('on');
+    clearTimeout(toastT); toastT = setTimeout(function () { toastEl.classList.remove('on'); }, 3200);
+  }
+  var locMarker;
+  map.on('locationfound', function (e) {
+    if (locMarker) locMarker.remove();
+    locMarker = L.layerGroup([
+      L.circle(e.latlng, { radius: e.accuracy, color: '#1971c2', weight: 1, fillOpacity: .1 }),
+      L.circleMarker(e.latlng, { radius: 7, color: '#fff', weight: 2, fillColor: '#1971c2', fillOpacity: 1 })
+    ]).addTo(map);
+  });
+  map.on('locationerror', function () { toast('Lokasi tidak bisa diakses. Izinkan akses lokasi di browser.'); });
+
+  var Tools = L.Control.extend({
+    options: { position: 'topleft' },
+    onAdd: function () {
+      var box = L.DomUtil.create('div', 'leaflet-bar');
+      function btn(title, svg, fn) {
+        var a = L.DomUtil.create('a', 'tool-btn', box);
+        a.href = '#'; a.title = title; a.setAttribute('role', 'button'); a.setAttribute('aria-label', title);
+        a.innerHTML = svg;
+        L.DomEvent.on(a, 'click', function (e) { L.DomEvent.preventDefault(e); fn(); });
+        return a;
+      }
+      btn('Kembali ke tampilan awal', ICON.home, function () { map.fitBounds(HOME); });
+      btn('Layar penuh', ICON.full, function () {
+        if (document.fullscreenElement) document.exitFullscreen();
+        else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+        else toast('Browser ini tidak mendukung layar penuh.');
+      });
+      btn('Lokasi saya', ICON.locate, function () { map.locate({ setView: true, maxZoom: 16 }); });
+      L.DomEvent.disableClickPropagation(box);
+      return box;
+    }
+  });
+  new Tools().addTo(map);
+
+  /* ---------- Widget 3: alat ukur jarak dan luas ---------- */
+  new L.Control.Measure({
+    position: 'topleft',
+    primaryLengthUnit: 'meters', secondaryLengthUnit: 'kilometers',
+    primaryAreaUnit: 'sqmeters', secondaryAreaUnit: 'hectares'
+  }).addTo(map);
+
+  /* ---------- Widget 4: skala dan koordinat kursor ---------- */
+  L.control.scale({ metric: true, imperial: false, position: 'bottomleft' }).addTo(map);
+  var Coords = L.Control.extend({
+    options: { position: 'bottomleft' },
+    onAdd: function () {
+      var d = L.DomUtil.create('div', 'coords');
+      d.textContent = 'Arahkan kursor ke peta';
+      map.on('mousemove', function (e) { d.textContent = e.latlng.lat.toFixed(5) + ', ' + e.latlng.lng.toFixed(5); });
+      return d;
+    }
+  });
+  new Coords().addTo(map);
+
+  /* ---------- Widget 5: legenda dan jumlah RS per kecamatan ---------- */
+  var Legend = L.Control.extend({
+    options: { position: 'bottomright' },
+    onAdd: function () {
+      var d = L.DomUtil.create('details', 'legend');
+      d.open = window.innerWidth >= 650;
+      var li = Object.keys(perKec).sort().map(function (k) {
+        return '<li><i style="background:' + (KEC_COLOR[k] || '#999') + '"></i><span>' + esc(k) + '</span><b>' + perKec[k] + '</b></li>';
+      }).join('');
+      if (outside) li += '<li><i style="background:#ccc"></i><span>Di luar batas kelurahan</span><b>' + outside + '</b></li>';
+      d.innerHTML =
+        '<summary>Legenda</summary><h2>Rumah sakit per kecamatan</h2><ul>' + li + '</ul>' +
+        '<ul class="total"><li><i></i><span>Total rumah sakit</span><b>' + rsFeatures.length + '</b></li></ul>';
+      L.DomEvent.disableClickPropagation(d);
+      return d;
+    }
+  });
+  new Legend().addTo(map);
+
+  /* ---------- Widget 6: pencarian kelurahan ---------- */
+  var index = [], list = document.getElementById('kel-list'), q = document.getElementById('q');
+  layerKel.eachLayer(function (l) {
+    var p = l.feature.properties, label = p.NAMOBJ + ', ' + p.WADMKC;
+    index.push({ label: label, key: label.toLowerCase(), layer: l });
+  });
+  index.sort(function (a, b) { return a.label.localeCompare(b.label); });
+  index.forEach(function (k) {
+    var o = document.createElement('option'); o.value = k.label; list.appendChild(o);
+  });
+  function find(v) {
+    v = v.trim().toLowerCase();
+    if (!v) return null;
+    return index.filter(function (k) { return k.key === v; })[0] ||
+           index.filter(function (k) { return k.key.indexOf(v) === 0; })[0] ||
+           index.filter(function (k) { return k.key.indexOf(v) !== -1; })[0] || null;
+  }
+  function goTo(hit) {
+    if (!map.hasLayer(layerKel)) layerKel.addTo(map);
+    map.flyToBounds(hit.layer.getBounds(), { maxZoom: 15, padding: [40, 40] });
+    setTimeout(function () { hit.layer.openPopup(hit.layer.getBounds().getCenter()); }, 1000);
+  }
+  q.addEventListener('input', function () {
+    var exact = index.filter(function (k) { return k.key === q.value.trim().toLowerCase(); })[0];
+    if (exact) goTo(exact);
+  });
+  q.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter') return;
+    var hit = find(q.value);
+    if (hit) goTo(hit); else if (q.value.trim()) toast('Kelurahan tidak ditemukan.');
+  });
+
+  /* ---------- Label kelurahan tampil saat zoom dekat ---------- */
+  function labelState() { map.getContainer().classList.toggle('z-labels', map.getZoom() >= 14); }
+  map.on('zoomend', labelState);
+  labelState();
+})();
+</script>
+</body>
+</html>
